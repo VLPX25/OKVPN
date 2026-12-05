@@ -2,6 +2,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+val runNum = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 10
 android {
     namespace = "com.okvpn.app"
     compileSdk = 34
@@ -9,8 +10,8 @@ android {
         applicationId = "com.okvpn.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 100 + runNum
+        versionName = "1.4.$runNum"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -18,7 +19,7 @@ android {
         isCoreLibraryDesugaringEnabled = true
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     composeOptions { kotlinCompilerExtensionVersion = "1.5.8" }
 }
 dependencies {

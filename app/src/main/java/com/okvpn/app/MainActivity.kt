@@ -64,6 +64,8 @@ fun OkVpnApp() {
     val prefs = remember { context.getSharedPreferences("okvpn_prefs", Context.MODE_PRIVATE) }
 
     var showOnboarding by remember { mutableStateOf(!prefs.getBoolean("onboarding_done", false)) }
+    var mandatoryUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
+    var downloadProgress by remember { mutableFloatStateOf(-1f) }
     var isConnected by remember { mutableStateOf(false) }
     var isConnecting by remember { mutableStateOf(false) }
     var currentTab by remember { mutableIntStateOf(0) }
@@ -126,6 +128,26 @@ fun OkVpnApp() {
         if (res.resultCode == Activity.RESULT_OK) startVpn() else isConnecting = false
     }
 
+    if (mandatoryUpdate != null) {
+        ForceUpdateScreen(
+            info = mandatoryUpdate!!,
+            progress = downloadProgress,
+            onDownload = {
+                downloadProgress = 0f
+                scope.launch(Dispatchers.IO) {
+                    try {
+                        AppUpdater.downloadAndInstall(context, mandatoryUpdate!!.apkUrl) { pVal -> downloadProgress = pVal }
+                    } catch (e: Exception) {
+                        withContext(Dispatchers.Main) {
+                            downloadProgress = -1f
+                            Toast.makeText(context, "Update failed: ${e.message}", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            }
+        )
+        return
+    }
     if (showOnboarding) {
         OnboardingScreen {
             prefs.edit().putBoolean("onboarding_done", true).apply()
@@ -397,5 +419,41 @@ fun SettingsScreen(modifier: Modifier, customDns: String, zeroLog: Boolean, bloc
             }
         }
         Text("VLPX25 GITHUB • OKVPN v1.3", modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), textAlign = TextAlign.Center, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AccentBlue.copy(alpha = 0.75f), letterSpacing = 1.5.sp)
+    }
+}
+
+
+@Composable
+fun ForceUpdateScreen(info: UpdateInfo, progress: Float, onDownload: () -> Unit) {
+    Surface(modifier = Modifier.fillMaxSize(), color = PureWhite) {
+        Column(Modifier.fillMaxSize().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
+            Spacer(Modifier.height(10.dp))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                WifiOkLogo(isConnected = false)
+                Spacer(Modifier.height(16.dp))
+                Text("Update Required", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = PrimaryBlue)
+                Text("Version ${info.versionName} is now available", fontSize = 14.sp, color = Color.Gray)
+            }
+            Card(colors = CardDefaults.cardColors(containerColor = SoftBlueBg), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Why update?", fontWeight = FontWeight.Bold, color = TextDark)
+                    Spacer(Modifier.height(6.dp))
+                    Text("You are running an outdated build of OKVPN. Install the latest release to keep using encrypted WireGuard tunnels and security patches.", fontSize = 13.sp, color = Color.DarkGray)
+                }
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                if (progress >= 0f) {
+                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(8.dp), color = PrimaryBlue)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Downloading APK... ${(progress * 100).toInt()}%", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = PrimaryBlue)
+                } else {
+                    Button(onClick = onDownload, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue)) {
+                        Text("UPDATE NOW", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = PureWhite, letterSpacing = 1.5.sp)
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Text("VLPX25 GITHUB", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AccentBlue.copy(alpha = 0.7f), letterSpacing = 2.sp)
+            }
+        }
     }
 }
