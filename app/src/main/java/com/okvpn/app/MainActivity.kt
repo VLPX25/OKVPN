@@ -424,7 +424,7 @@ fun SettingsScreen(modifier: Modifier, customDns: String, zeroLog: Boolean, bloc
 
 
 @Composable
-fun ForceUpdateScreen(info: UpdateInfo, progress: Float, onDownload: () -> Unit) {
+fun ForceUpdateScreen(info: UpdateInfo, onRedirect: () -> Unit) {
     Surface(modifier = Modifier.fillMaxSize(), color = PureWhite) {
         Column(Modifier.fillMaxSize().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
             Spacer(Modifier.height(10.dp))
@@ -432,24 +432,18 @@ fun ForceUpdateScreen(info: UpdateInfo, progress: Float, onDownload: () -> Unit)
                 WifiOkLogo(isConnected = false)
                 Spacer(Modifier.height(16.dp))
                 Text("Update Required", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = PrimaryBlue)
-                Text("Version ${info.versionName} is now available", fontSize = 14.sp, color = Color.Gray)
+                Text("Version " + info.versionName + " is now available", fontSize = 14.sp, color = Color.Gray)
             }
             Card(colors = CardDefaults.cardColors(containerColor = SoftBlueBg), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
-                    Text("Why update?", fontWeight = FontWeight.Bold, color = TextDark)
+                    Text("Outdated Version Detected", fontWeight = FontWeight.Bold, color = TextDark)
                     Spacer(Modifier.height(6.dp))
-                    Text("You are running an outdated build of OKVPN. Install the latest release to keep using encrypted WireGuard tunnels and security patches.", fontSize = 13.sp, color = Color.DarkGray)
+                    Text("Please visit our official website to download and install the latest version of OKVPN.", fontSize = 13.sp, color = Color.DarkGray)
                 }
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                if (progress >= 0f) {
-                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(8.dp), color = PrimaryBlue)
-                    Spacer(Modifier.height(8.dp))
-                    Text("Downloading APK... ${(progress * 100).toInt()}%", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = PrimaryBlue)
-                } else {
-                    Button(onClick = onDownload, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue)) {
-                        Text("UPDATE NOW", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = PureWhite, letterSpacing = 1.5.sp)
-                    }
+                Button(onClick = onRedirect, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue)) {
+                    Text("GO TO WEBSITE TO UPDATE", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = PureWhite, letterSpacing = 1.sp)
                 }
                 Spacer(Modifier.height(14.dp))
                 Text("VLPX25 GITHUB", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AccentBlue.copy(alpha = 0.7f), letterSpacing = 2.sp)
