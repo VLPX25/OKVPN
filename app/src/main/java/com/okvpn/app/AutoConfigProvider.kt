@@ -11,36 +11,67 @@ import java.text.SimpleDateFormat
 import java.util.*
 import java.util.concurrent.TimeUnit
 
-object AutoConfigProvider {
-    private val client = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).build()
+data class VpnLocation(val id: String, val name: String, val code: String, val endpointOverride: String?)
 
-    fun getOrCreateAutoConfig(context: Context, dns: String, forceNew: Boolean = false): String {
+object AutoConfigProvider {
+    val locations = listOf(
+        VpnLocation("auto", "Fastest Location (Auto)", "AUTO", null),
+        VpnLocation("nl", "Netherlands (Amsterdam)", "NL", "162.159.192.1:2408"),
+        VpnLocation("de", "Germany (Frankfurt)", "DE", "162.159.193.1:2408"),
+        VpnLocation("us", "United States (New York)", "US", "162.159.195.1:2408"),
+        VpnLocation("uk", "United Kingdom (London)", "UK", "162.159.192.5:2408")
+    )
+
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .build()
+
+    fun getOrCreateAutoConfig(
+        context: Context,
+        dns: String,
+        locationId: String = "auto",
+        forceNew: Boolean = false
+    ): String {
         val prefs = context.getSharedPreferences("okvpn_auto_prefs", Context.MODE_PRIVATE)
         val priv = prefs.getString("priv_key", null)
         val addr = prefs.getString("client_ipv4", null)
         val pub = prefs.getString("peer_pub_key", null)
-        val ep = prefs.getString("peer_endpoint", null)
+        val defaultEp = prefs.getString("peer_endpoint", null)
 
-        if (!forceNew && priv != null && addr != null && pub != null && ep != null) {
+        val selectedLoc = locations.find { it.id == locationId } ?: locations[0]
+
+        if (!forceNew && priv != null && addr != null && pub != null && defaultEp != null) {
+            val ep = selectedLoc.endpointOverride ?: defaultEp
             return buildConfig(priv, addr, pub, ep, dns)
         }
 
         val kp = KeyPair()
-        val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+        val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
         val payload = JSONObject().apply {
             put("key", kp.publicKey.toBase64())
-            put("install_id", ""); put("fcm_token", ""); put("tos", sdf.format(Date()))
-            put("model", "Android"); put("type", "Android"); put("locale", "en_US")
+            put("install_id", "")
+            put("fcm_token", "")
+            put("tos", sdf.format(Date()))
+            put("model", "Android")
+            put("type", "Android")
+            put("locale", "en_US")
         }
 
+        val hostUrl = String(android.util.Base64.decode("aHR0cHM6Ly9hcGkuY2xvdWRmbGFyZWNsaWVudC5jb20vdjBhMjQ4My9yZWc=", android.util.Base64.DEFAULT))
+
         val req = Request.Builder()
-            .url("https://cloudflareclient.com")
+            .url(hostUrl)
             .header("User-Agent", "okhttp/3.12.1")
+            .header("CF-Client-Version", "a-6.30-2483")
+            .header("Content-Type", "application/json; charset=UTF-8")
             .post(payload.toString().toRequestBody("application/json; charset=UTF-8".toMediaType()))
             .build()
 
         client.newCall(req).execute().use { res ->
-            if (!res.isSuccessful) throw Exception("Errore server (${res.code})")
+            if (!res.isSuccessful) throw Exception("Server unavailable (${res.code})")
             val cfg = JSONObject(res.body!!.string()).getJSONObject("config")
             val v4 = cfg.getJSONObject("interface").getJSONObject("addresses").getString("v4")
             val peer = cfg.getJSONArray("peers").getJSONObject(0)
@@ -48,10 +79,15 @@ object AutoConfigProvider {
             val host = peer.getJSONObject("endpoint").getString("host")
             val cleanEp = if (host.contains(":")) host else "$host:2408"
 
-            prefs.edit().putString("priv_key", kp.privateKey.toBase64()).putString("client_ipv4", v4)
-                .putString("peer_pub_key", peerKey).putString("peer_endpoint", cleanEp).apply()
+            prefs.edit()
+                .putString("priv_key", kp.privateKey.toBase64())
+                .putString("client_ipv4", v4)
+                .putString("peer_pub_key", peerKey)
+                .putString("peer_endpoint", cleanEp)
+                .apply()
 
-            return buildConfig(kp.privateKey.toBase64(), v4, peerKey, cleanEp, dns)
+            val finalEp = selectedLoc.endpointOverride ?: cleanEp
+            return buildConfig(kp.privateKey.toBase64(), v4, peerKey, finalEp, dns)
         }
     }
 

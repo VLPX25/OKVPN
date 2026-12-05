@@ -11,6 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -59,11 +60,18 @@ fun OkVpnApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("okvpn_prefs", Context.MODE_PRIVATE) }
+
     var isConnected by remember { mutableStateOf(false) }
     var isConnecting by remember { mutableStateOf(false) }
     var currentTab by remember { mutableIntStateOf(0) }
+    var showLocationSheet by remember { mutableStateOf(false) }
+
+    var selectedLocationId by remember { mutableStateOf(prefs.getString("location_id", "auto") ?: "auto") }
     var customDns by remember { mutableStateOf(prefs.getString("custom_dns", "1.1.1.1") ?: "1.1.1.1") }
     var zeroLogShield by remember { mutableStateOf(prefs.getBoolean("zero_log_shield", true)) }
+    var autoConnect by remember { mutableStateOf(prefs.getBoolean("auto_connect", false)) }
+
+    val currentLocation = AutoConfigProvider.locations.find { it.id == selectedLocationId } ?: AutoConfigProvider.locations[0]
 
     LaunchedEffect(Unit) {
         VpnManager.init(context) { active -> isConnected = active; isConnecting = false }
@@ -73,12 +81,12 @@ fun OkVpnApp() {
         isConnecting = true
         scope.launch(Dispatchers.IO) {
             try {
-                val cfg = AutoConfigProvider.getOrCreateAutoConfig(context, customDns)
+                val cfg = AutoConfigProvider.getOrCreateAutoConfig(context, customDns, selectedLocationId)
                 VpnManager.connect(cfg)
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     isConnecting = false
-                    Toast.makeText(context, "Errore: ${e.message}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, "Connection failed: ${e.message}", Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -98,7 +106,7 @@ fun OkVpnApp() {
                         Text("OKVPN", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = PrimaryBlue)
                     }
                     Surface(color = SoftBlueBg, shape = RoundedCornerShape(16.dp)) {
-                        Text("100% ANONIMA • 0 LOGS", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AccentBlue, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                        Text("100% ANONYMOUS • 0 LOGS", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AccentBlue, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
                     }
                 }
             }
@@ -106,29 +114,57 @@ fun OkVpnApp() {
         bottomBar = {
             NavigationBar(containerColor = PureWhite) {
                 NavigationBarItem(selected = currentTab == 0, onClick = { currentTab = 0 }, icon = { Icon(Icons.Default.Lock, null) }, label = { Text("VPN") })
-                NavigationBarItem(selected = currentTab == 1, onClick = { currentTab = 1 }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Impostazioni") })
+                NavigationBarItem(selected = currentTab == 1, onClick = { currentTab = 1 }, icon = { Icon(Icons.Default.Public, null) }, label = { Text("Locations") })
+                NavigationBarItem(selected = currentTab == 2, onClick = { currentTab = 2 }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Settings") })
             }
         },
         containerColor = SoftBlueBg
     ) { padding ->
-        if (currentTab == 0) {
-            HomeScreen(Modifier.padding(padding), isConnected, isConnecting, customDns) {
-                if (isConnecting) return@HomeScreen
-                if (isConnected) scope.launch(Dispatchers.IO) { VpnManager.disconnect() }
-                else {
-                    val intent = VpnService.prepare(context)
-                    if (intent != null) vpnLauncher.launch(intent) else startVpn()
+        when (currentTab) {
+            0 -> HomeScreen(
+                modifier = Modifier.padding(padding),
+                isConnected = isConnected,
+                isConnecting = isConnecting,
+                location = currentLocation,
+                customDns = customDns,
+                onOpenLocations = { currentTab = 1 },
+                onToggle = {
+                    if (isConnecting) return@HomeScreen
+                    if (isConnected) scope.launch(Dispatchers.IO) { VpnManager.disconnect() }
+                    else {
+                        val intent = VpnService.prepare(context)
+                        if (intent != null) vpnLauncher.launch(intent) else startVpn()
+                    }
                 }
-            }
-        } else {
-            SettingsScreen(Modifier.padding(padding), customDns, zeroLogShield,
+            )
+            1 -> LocationsScreen(
+                modifier = Modifier.padding(padding),
+                selectedId = selectedLocationId,
+                onSelectLocation = { newLoc ->
+                    selectedLocationId = newLoc.id
+                    prefs.edit().putString("location_id", newLoc.id).apply()
+                    currentTab = 0
+                    if (isConnected) {
+                        scope.launch(Dispatchers.IO) {
+                            VpnManager.disconnect()
+                            startVpn()
+                        }
+                    }
+                }
+            )
+            else -> SettingsScreen(
+                modifier = Modifier.padding(padding),
+                customDns = customDns,
+                zeroLog = zeroLogShield,
+                autoConnect = autoConnect,
                 onSelectDns = { customDns = it; prefs.edit().putString("custom_dns", it).apply() },
                 onToggleZeroLog = { zeroLogShield = it; prefs.edit().putBoolean("zero_log_shield", it).apply() },
+                onToggleAutoConnect = { autoConnect = it; prefs.edit().putBoolean("auto_connect", it).apply() },
                 onResetIdentity = {
                     scope.launch(Dispatchers.IO) {
                         if (isConnected) VpnManager.disconnect()
-                        AutoConfigProvider.getOrCreateAutoConfig(context, customDns, true)
-                        withContext(Dispatchers.Main) { Toast.makeText(context, "Nuova chiave generata!", Toast.LENGTH_SHORT).show() }
+                        AutoConfigProvider.getOrCreateAutoConfig(context, customDns, selectedLocationId, true)
+                        withContext(Dispatchers.Main) { Toast.makeText(context, "New cryptographic key generated!", Toast.LENGTH_SHORT).show() }
                     }
                 }
             )
@@ -152,27 +188,64 @@ fun WifiOkLogo(isConnected: Boolean) {
 }
 
 @Composable
-fun HomeScreen(modifier: Modifier, isConnected: Boolean, isConnecting: Boolean, customDns: String, onToggle: () -> Unit) {
+fun HomeScreen(modifier: Modifier, isConnected: Boolean, isConnecting: Boolean, location: VpnLocation, customDns: String, onOpenLocations: () -> Unit, onToggle: () -> Unit) {
     Column(modifier.fillMaxSize().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
         Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = PureWhite), shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(when { isConnecting -> "Creazione tunnel sicuro..."; isConnected -> "Sei protetto e anonimo"; else -> "Connessione non protetta" }, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = if (isConnected) ConnectedGreen else TextDark)
+                Text(when { isConnecting -> "Establishing secure tunnel..."; isConnected -> "Your connection is protected"; else -> "Connection unprotected" }, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = if (isConnected) ConnectedGreen else TextDark)
                 Spacer(Modifier.height(6.dp))
-                Text(if (isConnected) "IP mascherato • WireGuard attivo" else "Premi CONNECT per attivare subito la VPN", fontSize = 13.sp, color = Color.Gray, textAlign = TextAlign.Center)
+                Text(if (isConnected) "IP Masked • WireGuard Encryption Active" else "Tap CONNECT to encrypt your traffic", fontSize = 13.sp, color = Color.Gray, textAlign = TextAlign.Center)
             }
         }
-        Surface(Modifier.size(210.dp), shape = CircleShape, color = PureWhite, shadowElevation = 6.dp, border = BorderStroke(3.dp, if (isConnected) ConnectedGreen else AccentBlue.copy(0.25f))) {
+        Surface(Modifier.size(200.dp), shape = CircleShape, color = PureWhite, shadowElevation = 6.dp, border = BorderStroke(3.dp, if (isConnected) ConnectedGreen else AccentBlue.copy(0.25f))) {
             Box(contentAlignment = Alignment.Center) { WifiOkLogo(isConnected) }
         }
-        Column(Modifier.fillMaxWidth()) {
-            Button(onClick = onToggle, enabled = !isConnecting, modifier = Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = if (isConnected) Color(0xFFD32F2F) else PrimaryBlue)) {
-                Text(when { isConnecting -> "CONNESSIONE..."; isConnected -> "DISCONNECT"; else -> "CONNECT" }, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = PureWhite)
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Card(Modifier.fillMaxWidth().clickable { onOpenLocations() }, colors = CardDefaults.cardColors(containerColor = PureWhite), shape = RoundedCornerShape(12.dp)) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Public, null, tint = PrimaryBlue)
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text("Server Location", fontSize = 11.sp, color = Color.Gray)
+                            Text(location.name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = TextDark)
+                        }
+                    }
+                    Icon(Icons.Default.ChevronRight, null, tint = Color.Gray)
+                }
             }
-            Spacer(Modifier.height(12.dp))
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = PureWhite), shape = RoundedCornerShape(12.dp)) {
-                Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Server: Automatico", fontSize = 12.sp, color = Color.DarkGray)
-                    Text("DNS: $customDns", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PrimaryBlue)
+            Button(onClick = onToggle, enabled = !isConnecting, modifier = Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = if (isConnected) Color(0xFFD32F2F) else PrimaryBlue)) {
+                Text(when { isConnecting -> "CONNECTING..."; isConnected -> "DISCONNECT"; else -> "CONNECT" }, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = PureWhite, letterSpacing = 1.5.sp)
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Protocol: WireGuard", fontSize = 12.sp, color = Color.DarkGray)
+                Text("DNS: $customDns", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PrimaryBlue)
+            }
+        }
+    }
+}
+
+@Composable
+fun LocationsScreen(modifier: Modifier, selectedId: String, onSelectLocation: (VpnLocation) -> Unit) {
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Select Server Location", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = PrimaryBlue)
+        AutoConfigProvider.locations.forEach { loc ->
+            val selected = loc.id == selectedId
+            Card(
+                modifier = Modifier.fillMaxWidth().clickable { onSelectLocation(loc) },
+                colors = CardDefaults.cardColors(containerColor = PureWhite),
+                border = if (selected) BorderStroke(2.dp, PrimaryBlue) else null,
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(color = SoftBlueBg, shape = RoundedCornerShape(8.dp)) {
+                            Text(loc.code, fontWeight = FontWeight.Bold, color = PrimaryBlue, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp))
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Text(loc.name, fontWeight = FontWeight.SemiBold, color = TextDark)
+                    }
+                    if (selected) Icon(Icons.Default.CheckCircle, null, tint = PrimaryBlue)
                 }
             }
         }
@@ -180,12 +253,12 @@ fun HomeScreen(modifier: Modifier, isConnected: Boolean, isConnecting: Boolean, 
 }
 
 @Composable
-fun SettingsScreen(modifier: Modifier, customDns: String, zeroLog: Boolean, onSelectDns: (String) -> Unit, onToggleZeroLog: (Boolean) -> Unit, onResetIdentity: () -> Unit) {
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("Impostazioni", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = PrimaryBlue)
+fun SettingsScreen(modifier: Modifier, customDns: String, zeroLog: Boolean, autoConnect: Boolean, onSelectDns: (String) -> Unit, onToggleZeroLog: (Boolean) -> Unit, onToggleAutoConnect: (Boolean) -> Unit, onResetIdentity: () -> Unit) {
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("Settings", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = PrimaryBlue)
         Card(colors = CardDefaults.cardColors(containerColor = PureWhite), shape = RoundedCornerShape(12.dp)) {
             Column(Modifier.padding(16.dp)) {
-                Text("Server DNS Anonimo", fontWeight = FontWeight.SemiBold, color = TextDark)
+                Text("Anonymous DNS Resolver", fontWeight = FontWeight.SemiBold, color = TextDark)
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = customDns == "1.1.1.1", onClick = { onSelectDns("1.1.1.1") }, label = { Text("Cloudflare") })
@@ -197,20 +270,29 @@ fun SettingsScreen(modifier: Modifier, customDns: String, zeroLog: Boolean, onSe
         Card(colors = CardDefaults.cardColors(containerColor = PureWhite), shape = RoundedCornerShape(12.dp)) {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(Modifier.weight(1f)) {
-                    Text("Modalità 0-Logs", fontWeight = FontWeight.SemiBold, color = TextDark)
-                    Text("Nessun salvataggio locale o cloud", fontSize = 12.sp, color = Color.Gray)
+                    Text("Strict 0-Logs Policy", fontWeight = FontWeight.SemiBold, color = TextDark)
+                    Text("No history stored & cloud backup disabled", fontSize = 12.sp, color = Color.Gray)
                 }
                 Switch(checked = zeroLog, onCheckedChange = onToggleZeroLog)
             }
         }
         Card(colors = CardDefaults.cardColors(containerColor = PureWhite), shape = RoundedCornerShape(12.dp)) {
+            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f)) {
+                    Text("Auto-Connect on Launch", fontWeight = FontWeight.SemiBold, color = TextDark)
+                    Text("Automatically secure connection when opened", fontSize = 12.sp, color = Color.Gray)
+                }
+                Switch(checked = autoConnect, onCheckedChange = onToggleAutoConnect)
+            }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = PureWhite), shape = RoundedCornerShape(12.dp)) {
             Column(Modifier.padding(16.dp)) {
-                Text("Identità Crittografica", fontWeight = FontWeight.SemiBold, color = TextDark)
+                Text("Cryptographic Identity", fontWeight = FontWeight.SemiBold, color = TextDark)
                 Spacer(Modifier.height(10.dp))
                 OutlinedButton(onClick = onResetIdentity, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp)) {
                     Icon(Icons.Default.Refresh, null, tint = PrimaryBlue)
                     Spacer(Modifier.width(8.dp))
-                    Text("Rigenera Chiave & Nuovo IP", color = PrimaryBlue)
+                    Text("Regenerate Key & New IP", color = PrimaryBlue)
                 }
             }
         }
