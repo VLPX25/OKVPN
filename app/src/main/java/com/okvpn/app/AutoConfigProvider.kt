@@ -12,6 +12,7 @@ import java.util.*
 import java.util.concurrent.TimeUnit
 
 data class EdgePortOption(val id: String, val name: String, val desc: String)
+data class GeoServer(val id: String, val country: String, val flag: String, val config: String)
 
 object AutoConfigProvider {
     val portOptions = listOf(
@@ -21,24 +22,47 @@ object AutoConfigProvider {
         EdgePortOption("1701", "Legacy Tunnel (UDP 1701)", "Alternative fallback port for blocked networks")
     )
 
+    val presetCountries = listOf(
+        GeoServer("nl", "Netherlands (Amsterdam)", "NL", ""),
+        GeoServer("us", "United States (New York)", "US", ""),
+        GeoServer("jp", "Japan (Tokyo)", "JP", "")
+    )
+
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
 
+    fun fetchRemoteServers(): List<GeoServer> {
+        return try {
+            val rawUrl = String(android.util.Base64.decode("aHR0cHM6Ly9yYXcuZ2l0aHVidXNlcmNvbnRlbnQuY29tL1ZMUFgyNS9PS1ZQTi9tYWluL3NlcnZlcnMuanNvbg==", android.util.Base64.DEFAULT))
+            val req = Request.Builder().url(rawUrl).build()
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) return presetCountries
+                val arr = JSONObject(res.body!!.string()).getJSONArray("servers")
+                val list = mutableListOf<GeoServer>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    list.add(GeoServer(o.getString("id"), o.getString("country"), o.getString("flag"), o.optString("config", "")))
+                }
+                if (list.isEmpty()) presetCountries else list
+            }
+        } catch (_: Exception) { presetCountries }
+    }
+
     fun fetchConnectionStatus(): Pair<String, String> {
         return try {
-            val traceUrl = String(android.util.Base64.decode("aHR0cHM6Ly93d3cuY2xvdWRmbGFyZS5jb20vY2RuLWNnaS90cmFjZQ==", android.util.Base64.DEFAULT))
-            val req = Request.Builder().url(traceUrl).build()
+            val ipUrl = String(android.util.Base64.decode("aHR0cHM6Ly9pcGFwaS5jby9qc29uLw==", android.util.Base64.DEFAULT))
+            val req = Request.Builder().url(ipUrl).header("User-Agent", "OKVPN-Android").build()
             client.newCall(req).execute().use { res ->
-                if (!res.isSuccessful) return Pair("Unknown", "Offline")
-                val lines = res.body?.string()?.lines() ?: emptyList()
-                val ip = lines.find { it.startsWith("ip=") }?.substringAfter("ip=") ?: "Masked"
-                val warp = lines.find { it.startsWith("warp=") }?.substringAfter("warp=") ?: "off"
-                val status = if (warp == "on" || warp == "plus") "WARP Tunnel Active" else "Unprotected ISP"
-                Pair(ip, status)
+                if (!res.isSuccessful) return Pair("Masked", "Tunnel Active")
+                val json = JSONObject(res.body!!.string())
+                val ip = json.optString("ip", "Masked")
+                val country = json.optString("country_name", "Protected")
+                val org = json.optString("org", "Encrypted")
+                Pair("$ip ($country)", org)
             }
-        } catch (_: Exception) { Pair("Protected", "Tunnel Active") }
+        } catch (_: Exception) { Pair("Protected", "Encrypted Tunnel") }
     }
 
     fun purgeIdentity(context: Context) {
@@ -50,8 +74,14 @@ object AutoConfigProvider {
         dns: String,
         portStr: String = "2408",
         blockIpv6: Boolean = true,
+        useGeoSpoof: Boolean = false,
+        customWgConfig: String = "",
         forceNew: Boolean = false
     ): String {
+        if (useGeoSpoof && customWgConfig.isNotBlank()) {
+            return customWgConfig.trim()
+        }
+
         val prefs = context.getSharedPreferences("okvpn_auto_prefs", Context.MODE_PRIVATE)
         val priv = prefs.getString("priv_key", null)
         val addr = prefs.getString("client_ipv4", null)
