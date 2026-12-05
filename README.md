@@ -1,31 +1,42 @@
 # OKVPN
 
-**OKVPN** is an open-source, zero-configuration WireGuard VPN client for Android engineered for privacy, minimal overhead, and transparent client-side cryptography.
+**OKVPN** is an open-source, zero-configuration WireGuard VPN client for Android engineered for instant IP masking, minimal overhead, and transparent client-side cryptography.
 
-Built natively in Kotlin with Jetpack Compose and the official `wireguard-android` Go backend, OKVPN eliminates the need for accounts, subscriptions, or manual `.conf` file imports while enforcing a strict client-side no-logs architecture.
+Built natively in Kotlin with Jetpack Compose and the official `wireguard-android` Go backend, OKVPN eliminates the need for accounts, subscriptions, or manual `.conf` imports while enforcing a strict client-side zero-logs architecture.
 
 ---
 
-## Architecture & Security Model
+## Download
 
-OKVPN operates without a centralized user database or proprietary control plane:
+👉 **[Download Latest OKVPN.apk](../../releases/latest)**
+
+1. Open the link above (or navigate to the **Releases** section of this repository).
+2. Under **Assets**, tap **`OKVPN.apk`** to download the installer.
+3. Open the downloaded file on your Android device and tap **Install** (*enable "Install from unknown sources" if prompted*).
+
+---
+
+## How It Works (Architecture & Security Model)
+
+OKVPN operates without a centralized user database, backend server, or proprietary control plane:
 
 1. **Client-Side Key Generation:** Upon initial connection or manual identity reset, a `Curve25519` private/public key pair is generated locally on the device using WireGuard's cryptographic primitives. The private key never leaves the Android application sandbox (`Context.MODE_PRIVATE`).
-2. **Automated Peer Provisioning:** The client registers only its ephemeral public key with Cloudflare WARP's public registration endpoint to obtain an encrypted WireGuard tunnel interface (`tun0`) and IPv4/IPv6 routing parameters.
-3. **Zero-Persistence & Backup Isolation:**
+2. **Automated Edge Provisioning:** The client registers only its ephemeral public key with Cloudflare WARP's public registration API to provision an encrypted WireGuard tunnel (`tun0`) and assign a masked public IP (`104.28.x.x`).
+3. **Anycast Routing & Endpoint Selection:** Traffic is routed through Cloudflare's global Anycast network to the nearest low-latency edge data center. Users can switch between multiple edge endpoints (`162.159.192.x` / `162.159.193.x` / `162.159.195.x`) to bypass restrictive network filters or congested routes.
+4. **Zero-Persistence & Backup Isolation:**
    * `android:allowBackup="false"` is enforced in `AndroidManifest.xml` to prevent Android Auto Backup or ADB backups from extracting tunnel keys.
-   * Zero third-party analytics, telemetry SDKs, crash reporters, or advertising libraries are included in the dependency tree.
-4. **IPv6 Leak Prevention:** When enabled, `AllowedIPs` is configured to `0.0.0.0/0, ::/0` so all dual-stack traffic is encapsulated inside the WireGuard tunnel rather than bypassing via the carrier's native IPv6 interface.
+   * Zero third-party analytics, telemetry SDKs, crash reporters, or advertising libraries are included.
+5. **IPv6 Leak Prevention:** When enabled, `AllowedIPs` is set to `0.0.0.0/0, ::/0` so all dual-stack traffic is encapsulated inside the WireGuard tunnel rather than leaking via the carrier's native IPv6 interface.
 
 ---
 
 ## Features
 
-- **Zero-Configuration Tunneling:** One-tap connection with automated WireGuard peer handshake and key management.
-- **Multi-Region Endpoint Routing:** Switch between automatic nearest-node routing or specific regional endpoints (Switzerland, Netherlands, Germany, United Kingdom, United States, Japan).
+- **One-Tap Zero-Config Connection:** Instant WireGuard tunnel setup with no accounts or configuration files required.
+- **Multiple Cloudflare Edge Endpoints:** Switch between automatic nearest-edge routing or alternative Cloudflare Anycast endpoints for stability and firewall traversal.
 - **Custom Anonymous DNS Resolvers:** Switch DNS inside the encrypted tunnel between **Cloudflare (`1.1.1.1`)**, **Quad9 (`9.9.9.9`)**, and **AdGuard DNS (`94.140.14.14`)**.
-- **Cryptographic Identity Reset:** Purge existing WireGuard keys and provision a fresh key pair and virtual IP address in one tap.
-- **Live Session Telemetry:** Real-time virtual IP verification (`api.ipify.org`), active session uptime counter, and tunnel state monitoring.
+- **Cryptographic Identity Reset:** Purge stored WireGuard keys and generate a fresh `Curve25519` key pair and virtual IP in one tap.
+- **Live Session Telemetry:** Real-time virtual IP verification, active session uptime counter, and tunnel state monitoring.
 
 ---
 
@@ -34,7 +45,7 @@ OKVPN operates without a centralized user database or proprietary control plane:
 ```text
 OKVPN/
 ├── .github/workflows/
-│   └── build_apk.yml                 # Automated CI/CD APK build pipeline
+│   └── build_apk.yml                 # Automated CI/CD APK build & release pipeline
 ├── app/
 │   ├── build.gradle.kts              # Dependencies (Compose, WireGuard, OkHttp)
 │   └── src/main/
@@ -42,7 +53,7 @@ OKVPN/
 │       ├── java/com/okvpn/app/
 │       │   ├── MainActivity.kt       # Jetpack Compose UI & state management
 │       │   ├── VpnManager.kt         # GoBackend & Tunnel lifecycle controller
-│       │   └── AutoConfigProvider.kt # Curve25519 keygen & peer provisioning
+│       │   └── AutoConfigProvider.kt # Curve25519 keygen & edge provisioning
 │       └── res/
 │           └── drawable/             # Vector app icon assets
 ├── build.gradle.kts
@@ -64,19 +75,12 @@ OKVPN/
 
 ---
 
-## Installation
+## Building from Source
 
-### Prebuilt APK (GitHub Actions)
-1. Navigate to the **Actions** tab at the top of this repository.
-2. Open the latest successful workflow run.
-3. Scroll down to **Artifacts** and download **`OKVPN-apk`**.
-4. Extract the `.zip` archive and install **`app-debug.apk`** on your Android device (enable *Install from unknown sources* if prompted).
-
-### Building from Source
 Requirements: **JDK 17** and **Android SDK (API 34)**.
 
 ```bash
-git clone https://github.com
+gh repo clone VLPX25/OKVPN
 cd OKVPN
 gradle assembleDebug
 ```
@@ -88,11 +92,12 @@ The compiled APK will be generated at:
 
 ## Disclaimer & Threat Model Notes
 
-* **Transport Encryption Only:** OKVPN encrypts traffic between your device and the WireGuard edge node, protecting against ISP monitoring, public Wi-Fi sniffing, and basic IP tracking. It is not an onion-routing network (such as Tor) and does not provide multi-hop anonymity against global passive adversaries.
-* **Open-Source Auditability:** All source code and build workflows are publicly verifiable in this repository.
+* **Anycast IP Masking (No Geo-Spoofing):** Because OKVPN routes traffic over Cloudflare's Anycast network, your real IP address is hidden and your traffic is encrypted, but your exit IP remains geolocated in your nearest regional data center rather than spoofing foreign countries.
+* **Transport Encryption:** OKVPN protects against ISP tracking, public Wi-Fi sniffing, and direct IP exposure. It is not a multi-hop onion-routing network like Tor.
 
 ---
 
 ## Author
 
 Developed and maintained by **VLPX25**.
+
