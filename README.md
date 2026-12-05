@@ -16,6 +16,7 @@
 - **Cloudflare WARP Integration:** Registers ephemeral public keys to establish an encrypted WireGuard tunnel (`tun0`).
 - **Stealth Ports:** Supports UDP ports **`2408`**, **`500`**, **`4500`**, and **`1701`**.
 - **Zero-Persistence:** Enforces `android:allowBackup="false"` and `FLAG_SECURE` screen-capture protection without telemetry or user accounts.
+- ** AND OTHER FEATURES!!
 
 ---
 
