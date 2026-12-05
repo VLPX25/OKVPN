@@ -438,7 +438,7 @@ fun ForceUpdateScreen(info: UpdateInfo, onRedirect: () -> Unit) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Outdated Version Detected", fontWeight = FontWeight.Bold, color = TextDark)
                     Spacer(Modifier.height(6.dp))
-                    Text("Please visit our official website to download and install the latest version of OKVPN.", fontSize = 13.sp, color = Color.DarkGray)
+                    Text("Please visit our official GitHub page to download the latest version of OKVPN.", fontSize = 13.sp, color = Color.DarkGray)
                 }
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
@@ -446,8 +446,127 @@ fun ForceUpdateScreen(info: UpdateInfo, onRedirect: () -> Unit) {
                     Text("GO TO WEBSITE TO UPDATE", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = PureWhite, letterSpacing = 1.sp)
                 }
                 Spacer(Modifier.height(14.dp))
-                Text("VLPX25 GITHUB", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AccentBlue.copy(alpha = 0.7f), letterSpacing = 2.sp)
+                Text("VLPX25 GITHUB", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AccentBlue, letterSpacing = 2.sp)
             }
         }
+    }
+}
+
+@Composable
+fun OnboardingScreen(onContinue: () -> Unit) {
+    Surface(modifier = Modifier.fillMaxSize(), color = PureWhite) {
+        Column(Modifier.fillMaxSize().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
+            Spacer(Modifier.height(10.dp))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                WifiOkLogo(isConnected = false)
+                Spacer(Modifier.height(16.dp))
+                Text("Welcome to OKVPN", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = PrimaryBlue)
+                Text("Zero-Log WireGuard Encryption for Android", fontSize = 14.sp, color = Color.Gray)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                IntroFeatureRow(Icons.Default.VisibilityOff, "True IP Masking", "Replaces your carrier/Wi-Fi IP with an encrypted edge IP.")
+                IntroFeatureRow(Icons.Default.Security, "Stealth Anti-Firewall Ports", "Switch UDP ports to bypass restrictive public Wi-Fi.")
+                IntroFeatureRow(Icons.Default.DeleteForever, "Strict 0-Logs & Anti-Capture", "No history stored, cloud backups disabled, screen capture blocked.")
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = onContinue, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue)) {
+                    Text("GET STARTED", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = PureWhite, letterSpacing = 1.5.sp)
+                }
+                Spacer(Modifier.height(14.dp))
+                Text("VLPX25 GITHUB", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AccentBlue, letterSpacing = 2.sp)
+            }
+        }
+    }
+}
+
+@Composable
+fun IntroFeatureRow(icon: ImageVector, title: String, desc: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Surface(color = SoftBlueBg, shape = RoundedCornerShape(12.dp), modifier = Modifier.size(46.dp)) {
+            Box(contentAlignment = Alignment.Center) { Icon(icon, null, tint = PrimaryBlue) }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column {
+            Text(title, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = TextDark)
+            Text(desc, fontSize = 12.sp, color = Color.Gray)
+        }
+    }
+}
+
+@Composable
+fun WifiOkLogo(isConnected: Boolean) {
+    val c = if (isConnected) ConnectedGreen else PrimaryBlue
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Canvas(modifier = Modifier.size(105.dp, 80.dp)) {
+            val w = size.width; val h = size.height
+            val stroke = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round)
+            drawArc(c, 225f, 90f, false, Offset(w * 0.05f, h * 0.1f), Size(w * 0.9f, h * 1.1f), style = stroke)
+            drawArc(c, 225f, 90f, false, Offset(w * 0.22f, h * 0.35f), Size(w * 0.56f, h * 0.7f), style = stroke)
+            drawCircle(c, 7.dp.toPx(), Offset(w / 2f, h * 0.85f))
+        }
+        Text("OK", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = c, letterSpacing = 2.sp)
+    }
+}
+
+@Composable
+fun SettingsScreen(modifier: Modifier, customDns: String, blockIpv6: Boolean, autoRotateKey: Boolean, screenShield: Boolean, onSelectDns: (String) -> Unit, onToggleIpv6: (Boolean) -> Unit, onToggleAutoRotate: (Boolean) -> Unit, onToggleScreenShield: (Boolean) -> Unit, onOpenSystemVpn: () -> Unit, onShowIntro: () -> Unit, onResetIdentity: () -> Unit) {
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Security & Anonymity", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = PrimaryBlue)
+        Card(colors = CardDefaults.cardColors(containerColor = PureWhite), shape = RoundedCornerShape(12.dp)) {
+            Column(Modifier.padding(16.dp)) {
+                Text("Anonymous DNS Resolver", fontWeight = FontWeight.SemiBold, color = TextDark)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = customDns == "1.1.1.1", onClick = { onSelectDns("1.1.1.1") }, label = { Text("Cloudflare") })
+                    FilterChip(selected = customDns == "9.9.9.9", onClick = { onSelectDns("9.9.9.9") }, label = { Text("Quad9") })
+                    FilterChip(selected = customDns == "94.140.14.14", onClick = { onSelectDns("94.140.14.14") }, label = { Text("AdGuard") })
+                }
+            }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = PureWhite), shape = RoundedCornerShape(12.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Auto-Rotate Keys on Disconnect", fontWeight = FontWeight.SemiBold, color = TextDark)
+                        Text("Wipe keys after every session for fresh identity", fontSize = 12.sp, color = Color.Gray)
+                    }
+                    Switch(checked = autoRotateKey, onCheckedChange = onToggleAutoRotate)
+                }
+                HorizontalDivider(color = SoftBlueBg)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(Modifier.weight(1f)) {
+                        Text("IPv6 Leak Protection", fontWeight = FontWeight.SemiBold, color = TextDark)
+                        Text("Encapsulate & block IPv6 traffic leaks", fontSize = 12.sp, color = Color.Gray)
+                    }
+                    Switch(checked = blockIpv6, onCheckedChange = onToggleIpv6)
+                }
+                HorizontalDivider(color = SoftBlueBg)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Anti-Screenshot Shield", fontWeight = FontWeight.SemiBold, color = TextDark)
+                        Text("Block screen capture & recents preview", fontSize = 12.sp, color = Color.Gray)
+                    }
+                    Switch(checked = screenShield, onCheckedChange = onToggleScreenShield)
+                }
+            }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = PureWhite), shape = RoundedCornerShape(12.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onResetIdentity, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp)) {
+                    Icon(Icons.Default.Refresh, null, tint = PrimaryBlue)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Regenerate Key & New IP Now", color = PrimaryBlue)
+                }
+                OutlinedButton(onClick = onOpenSystemVpn, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp)) {
+                    Icon(Icons.Default.AdminPanelSettings, null, tint = PrimaryBlue)
+                    Spacer(Modifier.width(8.dp))
+                    Text("System Kill-Switch Settings", color = PrimaryBlue)
+                }
+                TextButton(onClick = onShowIntro, modifier = Modifier.fillMaxWidth()) {
+                    Text("View App Presentation", color = AccentBlue)
+                }
+            }
+        }
+        Text("VLPX25 GITHUB • OKVPN v1.6", modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), textAlign = TextAlign.Center, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AccentBlue, letterSpacing = 1.5.sp)
     }
 }
