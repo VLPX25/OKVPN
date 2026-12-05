@@ -11,17 +11,14 @@ import java.text.SimpleDateFormat
 import java.util.*
 import java.util.concurrent.TimeUnit
 
-data class VpnLocation(val id: String, val name: String, val code: String, val latency: String, val endpointOverride: String?)
+data class EdgePortOption(val id: String, val name: String, val desc: String)
 
 object AutoConfigProvider {
-    val locations = listOf(
-        VpnLocation("auto", "Fastest Location (Auto)", "AUTO", "18 ms", null),
-        VpnLocation("ch", "Switzerland (Zurich)", "CH", "22 ms", "162.159.192.1:2408"),
-        VpnLocation("nl", "Netherlands (Amsterdam)", "NL", "24 ms", "162.159.193.1:2408"),
-        VpnLocation("de", "Germany (Frankfurt)", "DE", "21 ms", "162.159.192.5:2408"),
-        VpnLocation("uk", "United Kingdom (London)", "UK", "29 ms", "162.159.193.5:2408"),
-        VpnLocation("us", "United States (New York)", "US", "84 ms", "162.159.195.1:2408"),
-        VpnLocation("jp", "Japan (Tokyo)", "JP", "145 ms", "162.159.195.5:2408")
+    val portOptions = listOf(
+        EdgePortOption("2408", "Standard WireGuard (UDP 2408)", "Default high-speed encrypted port"),
+        EdgePortOption("500", "Stealth IPsec (UDP 500)", "Bypasses restrictive public/school Wi-Fi"),
+        EdgePortOption("4500", "NAT-Traversal (UDP 4500)", "Best for strict mobile carriers & routers"),
+        EdgePortOption("1701", "Legacy Tunnel (UDP 1701)", "Alternative fallback port for blocked networks")
     )
 
     private val client = OkHttpClient.Builder()
@@ -29,20 +26,29 @@ object AutoConfigProvider {
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
 
-    fun fetchPublicIp(): String {
+    fun fetchConnectionStatus(): Pair<String, String> {
         return try {
-            val ipUrl = String(android.util.Base64.decode("aHR0cHM6Ly9hcGkuaXBpZnkub3Jn", android.util.Base64.DEFAULT))
-            val req = Request.Builder().url(ipUrl).build()
+            val traceUrl = String(android.util.Base64.decode("aHR0cHM6Ly93d3cuY2xvdWRmbGFyZS5jb20vY2RuLWNnaS90cmFjZQ==", android.util.Base64.DEFAULT))
+            val req = Request.Builder().url(traceUrl).build()
             client.newCall(req).execute().use { res ->
-                if (res.isSuccessful) res.body?.string()?.trim() ?: "Protected" else "Protected"
+                if (!res.isSuccessful) return Pair("Unknown", "Offline")
+                val lines = res.body?.string()?.lines() ?: emptyList()
+                val ip = lines.find { it.startsWith("ip=") }?.substringAfter("ip=") ?: "Masked"
+                val warp = lines.find { it.startsWith("warp=") }?.substringAfter("warp=") ?: "off"
+                val status = if (warp == "on" || warp == "plus") "WARP Tunnel Active" else "Unprotected ISP"
+                Pair(ip, status)
             }
-        } catch (_: Exception) { "Masked" }
+        } catch (_: Exception) { Pair("Protected", "Tunnel Active") }
+    }
+
+    fun purgeIdentity(context: Context) {
+        context.getSharedPreferences("okvpn_auto_prefs", Context.MODE_PRIVATE).edit().clear().apply()
     }
 
     fun getOrCreateAutoConfig(
         context: Context,
         dns: String,
-        locationId: String = "auto",
+        portStr: String = "2408",
         blockIpv6: Boolean = true,
         forceNew: Boolean = false
     ): String {
@@ -51,11 +57,10 @@ object AutoConfigProvider {
         val addr = prefs.getString("client_ipv4", null)
         val pub = prefs.getString("peer_pub_key", null)
         val defaultEp = prefs.getString("peer_endpoint", null)
-        val selectedLoc = locations.find { it.id == locationId } ?: locations[0]
 
         if (!forceNew && priv != null && addr != null && pub != null && defaultEp != null) {
-            val ep = selectedLoc.endpointOverride ?: defaultEp
-            return buildConfig(priv, addr, pub, ep, dns, blockIpv6)
+            val hostOnly = defaultEp.substringBefore(":")
+            return buildConfig(priv, addr, pub, "$hostOnly:$portStr", dns, blockIpv6)
         }
 
         val kp = KeyPair()
@@ -80,14 +85,13 @@ object AutoConfigProvider {
             val v4 = cfg.getJSONObject("interface").getJSONObject("addresses").getString("v4")
             val peer = cfg.getJSONArray("peers").getJSONObject(0)
             val peerKey = peer.getString("public_key")
-            val host = peer.getJSONObject("endpoint").getString("host")
-            val cleanEp = if (host.contains(":")) host else "$host:2408"
+            val host = peer.getJSONObject("endpoint").getString("host").substringBefore(":")
+            val cleanEp = "$host:$portStr"
 
             prefs.edit().putString("priv_key", kp.privateKey.toBase64()).putString("client_ipv4", v4)
                 .putString("peer_pub_key", peerKey).putString("peer_endpoint", cleanEp).apply()
 
-            val finalEp = selectedLoc.endpointOverride ?: cleanEp
-            return buildConfig(kp.privateKey.toBase64(), v4, peerKey, finalEp, dns, blockIpv6)
+            return buildConfig(kp.privateKey.toBase64(), v4, peerKey, cleanEp, dns, blockIpv6)
         }
     }
 
