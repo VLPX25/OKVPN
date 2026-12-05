@@ -45,12 +45,12 @@ gradle assembleDebug
 
 ---
 
-## Disclaimer
 ## 🔒 Privacy & Zero-Logs Policy
 
 * **Zero App-Side Logs:** This application does not collect, store, or transmit any user data, connection timestamps, or browsing history. WireGuard configurations are generated and applied locally on your device—no intermediary servers or user accounts are involved.
 * **Cloudflare WARP Infrastructure:** Traffic is routed directly through Cloudflare's network via the WireGuard protocol. While we collect zero data, connections are subject to the [Cloudflare WARP Privacy Policy](https://cloudflare.com) (Cloudflare does not log browsing activity and purges temporary technical connection metadata within 24 hours).
 * **No Geo-Spoofing:** Because this app utilizes Cloudflare's Anycast network to optimize speed and encryption, it masks your ISP IP address but routes traffic through your nearest data center rather than changing your virtual country.
+
 * 
 
 Developed and maintained by **VLPX25**.
